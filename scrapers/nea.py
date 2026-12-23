@@ -18,10 +18,12 @@ Next.js server itself queries (the payload carries its `__typename`s, e.g.
 sorted by slug because single large queries regularly stall for 60 s+.
 
 Everything runs under one overall deadline with retries on transient errors.
-Names never depend on GraphQL: a page that still fails leaves its companies on
-the NEA profile url (the same fallback used for companies without a website).
-The scrape only fails if the grid cannot be read, GraphQL reports a schema
-error, or no GraphQL page succeeds at all.
+Websites are best effort: the GraphQL host sits behind a Cloudflare challenge
+that can answer every request with 403 (seen since December 2026). A page that
+fails for any reason leaves its companies on the NEA profile url (the same
+fallback used for companies without a website). Known companies still match by
+name, so the fallback does not make them look new. The scrape only fails if the
+grid cannot be read.
 """
 import asyncio
 import json
@@ -98,11 +100,11 @@ async def _website_page(client: httpx.AsyncClient, page: int,
     body = {"query": WEBSITES_QUERY, "variables": {"page": page, "limit": PAGE_SIZE}}
     try:
         resp = await _request(client, "POST", GRAPHQL_URL, deadline, json=body)
-    except TransientError:
+        data = resp.json()
+    except (TransientError, httpx.HTTPStatusError, json.JSONDecodeError):
         return None
-    data = resp.json()
     if data.get("errors"):
-        raise RuntimeError(f"Statamic GraphQL error: {data['errors']}")
+        return None
     entries = data["data"]["entries"]
     websites = {
         e["slug"]: e["external_url"].strip()
@@ -123,8 +125,6 @@ async def _websites(client: httpx.AsyncClient, total: int, deadline: float) -> d
     last_page = max((r[1] for r in results if r), default=n_pages)
     if last_page > n_pages:
         results += await asyncio.gather(*map(fetch, range(n_pages + 1, last_page + 1)))
-    if not any(results):
-        raise RuntimeError("no Statamic GraphQL page succeeded before the deadline")
 
     websites = {}
     for r in results:
