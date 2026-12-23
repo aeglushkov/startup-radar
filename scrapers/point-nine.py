@@ -1,16 +1,20 @@
 """Point Nine portfolio scraper.
 
-The /companies page is a Webflow CMS collection list paginated by a Finsweet
-"Load More" widget. Each page is plain server-rendered HTML reachable via the
-query param `?<key>_page=N` (key discovered from the pagination widget's own
-"Next Page" link); the widget reports the total page count directly.
+The /all-companies page is a Webflow CMS collection list paginated by a Finsweet
+"Load More" widget (/companies only shows a dozen spotlight cards). Each page is
+plain server-rendered HTML reachable via the query param `?<key>_page=N` (key
+discovered from the pagination widget's own "Next Page" link); the widget
+reports the total page count directly.
+
+Undisclosed investments are listed as "Stealth" with a "#" link; they are skipped
+because there is nothing to identify or link to until the company is announced.
 """
 import re
 
 import httpx
 from bs4 import BeautifulSoup
 
-URL = "https://www.pointnine.com/companies"
+URL = "https://www.pointnine.com/all-companies"
 HEADERS = {
     "User-Agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
                   "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36",
@@ -27,7 +31,7 @@ def _parse_page(html: str) -> tuple[list[dict], str | None, int]:
             continue
         name = name_el.get_text(strip=True)
         url = (link.get("href") or "").strip()
-        if not name or not url:
+        if not name or not url or url == "#":
             continue
         desc_el = item.select_one('p[tooltip="paragraph"]')
         description = desc_el.get_text(strip=True) if desc_el else None
